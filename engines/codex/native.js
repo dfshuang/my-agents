@@ -106,7 +106,7 @@ function createCodexNativeSessions({ home, pollMs = 600, clientFactory = createD
         const previous = entry.items.get(item.id), id = entry.id + '-' + item.id;
         if (item.type === 'agentMessage') {
           const before = previous?.text || '', text = item.text || '';
-          if (text.startsWith(before) && text.length > before.length) publish(entry, 'text', { text: (!previous && entry.wroteText ? '\n\n' : '') + text.slice(before.length) });
+          if (text.startsWith(before) && text.length > before.length) publish(entry, 'text', { text: (!previous && entry.wroteText ? '\n\n' : '') + text.slice(before.length), ...(item.phase ? { phase: item.phase } : {}), ...(item.id ? { itemId: String(item.id) } : {}) });
           if (text) entry.wroteText = true;
         } else if (item.type === 'reasoning') {
           const text = (item.summary || []).join('\n\n');

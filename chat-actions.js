@@ -198,6 +198,11 @@ const ChatActions = (() => {
         }
         dialog.close(); settleChatScroll(box, false);
         globalThis.ChatWindow?.show(target);
+        const processDetail = message.process?.length && message.finalText ? target.querySelector('.chat-process') : null;
+        if (processDetail && !message.finalText.toLowerCase().includes(input.value.trim().toLowerCase())) {
+          processDetail.open = true;
+          processDetail.populateForSearch?.();
+        }
         target.classList.add('search-hit');
         target.scrollIntoView({ block:'center' });
         setTimeout(() => target.classList.remove('search-hit'), 3000);
@@ -238,25 +243,26 @@ const ChatActions = (() => {
       const message = article.actionMessage, pos = view.messages.indexOf(message), copy = names(rt);
       if (pos < 0 || !message.text?.trim()) return toast(copy.changed, false);
       if (action === 'quote') {
-        const selection = getSelection(), body = article.querySelector('.chat-message-body');
-        const selected = selection && !selection.isCollapsed && body.contains(selection.anchorNode) && body.contains(selection.focusNode);
-        const original = message.handoffLength ? message.text.slice(message.handoffLength + 1) : message.text;
+        const selection = getSelection(), body = article.querySelector('.chat-message-body'), processBody = article.querySelector('.chat-process-body');
+        const selected = selection && !selection.isCollapsed && [body, processBody].some(el => el && el.contains(selection.anchorNode) && el.contains(selection.focusNode));
+        const original = message.handoffLength ? message.text.slice(message.handoffLength + 1) : (message.role === 'assistant' && message.finalText ? message.finalText : message.text);
         return insert(document.getElementById('chat-prompt'), quote(selected ? selection.toString() : original));
       }
       const source = view.sessionId, index = offset(view) + pos;
       if (!source || message.role !== 'assistant' || article.matches('[aria-busy="true"],.is-streaming')) return toast(copy.changed, false);
       const ask = action === 'ask', dialog = modal(copy[action], copy.close);
       const question = el('textarea'), submit = el('button', copy[action], 'btn primary'), footer = el('div','','session-dialog-footer');
+      const preview = message.finalText || message.text;
       question.placeholder = rt('输入旁支问题','Your side question','分岐先での質問'); question.setAttribute('aria-label',question.placeholder);
       if (ask) submit.textContent = rt('创建分支并发送','Fork and send','分岐して送信');
-      dialog.append(el('p',rt('复制到这条回复为止，共用工作目录。','Copy through this reply in the same working directory.','この回答までを同じ作業ディレクトリに複製します。')), el('blockquote', message.text.slice(0,220)));
+      dialog.append(el('p',rt('复制到这条回复为止，共用工作目录。','Copy through this reply in the same working directory.','この回答までを同じ作業ディレクトリに複製します。')), el('blockquote', preview.slice(0,220)));
       if (ask) { dialog.append(question); submit.disabled = true; question.oninput = () => { submit.disabled = !question.value.trim(); }; }
       footer.append(submit); dialog.append(footer); dialog.showModal(); (ask ? question : submit).focus();
       submit.onclick = async () => {
         if (submit.disabled) return;
         submit.disabled = true; question.readOnly = true;
         submit.textContent = rt('分叉中…','Forking…','分岐中…');
-        const title = (ask ? question.value.trim() : `${copy.fork} · ${message.text}`).slice(0,80);
+        const title = (ask ? question.value.trim() : `${copy.fork} · ${preview}`).slice(0,80);
         let id;
         try {
           id = await fork(api, source, index, message, title);

@@ -294,3 +294,67 @@ test('writer diagnostics after activity or for a different id do not prove non-d
     await assert.rejects(runner.ready,err=>!err.delivery && !err.code);
   }
 });
+
+test('Codex rollout splits commentary and pre-tool updates from final answers incrementally and keeps full text', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-codex-process-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const id = '01a1b251-c5d4-7ee2-8183-7029e07ad599', dir = path.join(home, 'sessions', '2026', '12', '17');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `rollout-2026-12-17T18-00-00-${id}.jsonl`);
+  const line = (type, payload) => JSON.stringify({ timestamp: '2026-12-17T18:00:00.000Z', type, payload });
+  const user = text => line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+  const assistant = (text, phase) => line('response_item', { type: 'message', role: 'assistant', ...(phase ? { phase } : {}), content: [{ type: 'output_text', text }] });
+  const call = (call_id, name = 'shell') => line('response_item', { type: 'function_call', name, arguments: '{}', call_id });
+  const out = call_id => line('response_item', { type: 'function_call_output', call_id, output: 'ok' });
+  fs.writeFileSync(file, [
+    line('session_meta', { id, cwd: '/work/demo' }),
+    user('第一轮'),
+    assistant('先检查限制。', 'commentary'),
+    call('c1'), out('c1'),
+    assistant('补完测试了。', 'commentary'),
+    call('c2'), out('c2'),
+  ].join('\n') + '\n');
+  const sessions = createCodexSessions({ home });
+  let messages = sessions.messages(id).messages;
+  assert.equal(messages[1].text, '先检查限制。\n\n补完测试了。');
+  assert.equal(messages[1].process, undefined);
+  assert.equal(messages[1].finalText, undefined);
+  // Appending the final answer updates the cached incremental state.
+  fs.appendFileSync(file, [
+    assistant('全部优化完成。', 'final_answer'),
+    user('旧版无 phase 轮次'),
+    assistant('先读代码。'),
+    call('c3'), out('c3'),
+    assistant('改好了。'),
+  ].join('\n') + '\n');
+  messages = sessions.messages(id).messages;
+  assert.equal(messages[1].text, '先检查限制。\n\n补完测试了。\n\n全部优化完成。');
+  assert.deepEqual(messages[1].process, ['先检查限制。', '补完测试了。']);
+  assert.equal(messages[1].finalText, '全部优化完成。');
+  assert.equal(messages[3].text, '先读代码。\n\n改好了。');
+  assert.deepEqual(messages[3].process, ['先读代码。']);
+  assert.equal(messages[3].finalText, '改好了。');
+});
+
+test('Codex runner forwards agent_message phase and itemId on text events', async () => {
+  const { spawnImpl } = fakeSpawn(({ child }) => {
+    emitLines(child, [
+      { type: 'thread.started', thread_id: 'thread-phase' },
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { id: 'm1', type: 'agent_message', phase: 'commentary', text: '正在查日志' } },
+      { type: 'item.started', item: { id: 't1', type: 'command_execution', command: 'ls', status: 'in_progress' } },
+      { type: 'item.completed', item: { id: 't1', type: 'command_execution', command: 'ls', aggregated_output: 'ok', exit_code: 0, status: 'completed' } },
+      { type: 'item.completed', item: { id: 'm2', type: 'agent_message', phase: 'final_answer', text: '结论如下' } },
+      { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
+    ]);
+    child.stdout.end(); setImmediate(() => child.emit('close', 0, null));
+  });
+  const events = []; let finish; const idle = new Promise(resolve => finish = resolve);
+  const runner = createCodexRunner({ cli: 'codex', cwd: '/work', spawnImpl, emit: (event, data) => events.push([event, data]), onIdle: finish });
+  runner.submit('phase-turn', { prompt: 'check' }); await idle;
+  const texts = events.filter(([event]) => event === 'text').map(([, data]) => data);
+  assert.deepEqual(texts, [
+    { text: '正在查日志', phase: 'commentary', itemId: 'm1' },
+    { text: '\n\n结论如下', phase: 'final_answer', itemId: 'm2' },
+  ]);
+});

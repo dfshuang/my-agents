@@ -53,7 +53,7 @@ const { noResponseMarker } = require('./engines/claude/result');
 const { claudeRelayMessage } = require('./core/claude-relay-message');
 const crypto = require('crypto');
 const { chooseFolder } = require('./folder-picker');
-const { manualTitleOf, visiblePromptText } = require('./conversation-state');
+const { manualTitleOf, visiblePromptText, createReplySections } = require('./conversation-state');
 const { createSessionStore, normalizeTitle, isManualTitle, autoTitlePatch, originalTask, taskTitle } = require('./session-store');
 const { createCaptureStore } = require('./capture-store');
 const { TRACE_HEADER, createProxyObservation, findTurnObservation, streamOutcome } = require('./core/proxy-observation');
@@ -831,7 +831,12 @@ function sessionMessages(id, options = {}) {
   if (cached?.revision === revision) return pageSessionMessages(cached.value, options);
   const messages = [];
   const monitors = monitorState(id);
-  const toolsById = new Map(), nativeUsers = new Set(), dropped = new Set();
+  const toolsById = new Map(), nativeUsers = new Set(), dropped = new Set(), sectionsByMsg = new WeakMap();
+  const sectionsOf = msg => {
+    let value = sectionsByMsg.get(msg);
+    if (!value) { value = createReplySections(); sectionsByMsg.set(msg, value); }
+    return value;
+  };
   let previousInterrupted, transcriptModel;
   const ok = forEachLine(fp, line => {
     let d; try { d = JSON.parse(line); } catch { return; }
@@ -882,10 +887,11 @@ function sessionMessages(id, options = {}) {
         else messages.push({ role: 'assistant', text: '', tools: [], noResponse: true, timestamp });
         return;
       }
-      let add = ''; const tools = [];
+      let add = ''; const tools = [], ops = [];
       for (const b of d.message.content) {
-        if (b.type === 'text' && b.text) add += (add ? '\n\n' : '') + b.text;
+        if (b.type === 'text' && b.text) { add += (add ? '\n\n' : '') + b.text; ops.push(['text', b.text]); }
         else if (b.type === 'tool_use') {
+          ops.push(['tool']);
           if (toolsById.has(b.id)) continue;
           const tool = { id: b.id, name: b.name, ...toolModel(!d.isApiErrorMessage && d.message.model), input: clipToolInput(b.input), state: 'interrupted' };
           tools.push(tool); toolsById.set(b.id, tool);
@@ -897,8 +903,16 @@ function sessionMessages(id, options = {}) {
         transcriptModel = { model, at: timestamp, source: 'reply' };
       }
       const prev = messages[messages.length - 1];
-      if (prev && prev.role === 'assistant') { if (add) { prev.text = prev.text ? prev.text + '\n\n' + add : add; delete prev.noResponse; } prev.tools.push(...tools); if (timestamp) prev.timestamp = timestamp; }
-      else messages.push({ role: 'assistant', text: add, tools, ...(timestamp ? { timestamp } : {}) });
+      let target;
+      if (prev && prev.role === 'assistant') { if (add) { prev.text = prev.text ? prev.text + '\n\n' + add : add; delete prev.noResponse; } prev.tools.push(...tools); if (timestamp) prev.timestamp = timestamp; target = prev; }
+      else { target = { role: 'assistant', text: add, tools, ...(timestamp ? { timestamp } : {}) }; messages.push(target); }
+      const sections = sectionsOf(target);
+      for (const [kind, value] of ops) {
+        if (kind === 'text') sections.text(value);
+        else sections.tool();
+      }
+      if (d.message.stop_reason === 'tool_use') sections.tool();
+      sections.applyTo(target);
     }
   });
   if (!ok) return null;

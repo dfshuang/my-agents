@@ -87,7 +87,7 @@ function createCodexRunner({ cli, cwd, threadId = '', model = '', config = [], e
       } else if (msg.type === 'item.started' || msg.type === 'item.updated' || msg.type === 'item.completed') {
         const item = msg.item || {};
         if (item.type === 'agent_message' && msg.type === 'item.completed' && item.text) {
-          emit('text', { text: (entry.wroteText ? '\n\n' : '') + item.text });
+          emit('text', { text: (entry.wroteText ? '\n\n' : '') + item.text, ...(item.phase ? { phase: item.phase } : {}), ...(item.id ? { itemId: String(item.id) } : {}) });
           entry.wroteText = true;
           entry.replyText = !item.phase || item.phase === 'final_answer' ? item.text : '';
         } else if (item.type === 'reasoning') {

@@ -473,9 +473,10 @@ body:has(.chat-shell) #toBottom { display: none !important; }
 .chat-message-label { margin-bottom: 5px; color: var(--accent2); font-size: 0.625rem; font-weight: 600; }
 .chat-message.user .chat-message-label { text-align: right; }
 .chat-message-body { overflow-wrap: anywhere; font-size: 0.8125rem; }
+.chat-message-body:empty { display: none; }
 .chat-message-body p + p { margin-top: 10px; }
 /* Blend code into the surrounding message, including translucent themes. */
-#render :is(.chat-message-body, .mdbody, .prompt-prose) code:not(pre code) {
+#render :is(.chat-message-body, .chat-process-body, .mdbody, .prompt-prose) code:not(pre code) {
   padding: .08em .21em;
   border: 0;
   border-radius: .26em;
@@ -486,13 +487,13 @@ body:has(.chat-shell) #toBottom { display: none !important; }
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-#render :is(.chat-message-body, .mdbody, .prompt-prose) pre:has(> code) {
+#render :is(.chat-message-body, .chat-process-body, .mdbody, .prompt-prose) pre:has(> code) {
   background: color-mix(in srgb, var(--text) 4%, transparent);
   border-color: color-mix(in srgb, var(--text) 9%, transparent);
   font-family: ui-monospace, Menlo, var(--mono);
 }
 @media (max-width: 560px) {
-  #render :is(.chat-message-body, .mdbody) pre:has(> code) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #render :is(.chat-message-body, .chat-process-body, .mdbody) pre:has(> code) { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 .chat-tool-trace { margin:6px 0; }
 .chat-tool-trace > summary { width:fit-content; max-width:100%; overflow-wrap:anywhere; padding:3px 0; color:var(--muted); cursor:pointer; font-size:.75rem; }
@@ -973,6 +974,14 @@ body[data-nav-collapsed="true"]:not([data-nav-preview="true"]) .resource-engine-
 .chat-reasoning { margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 7px; background: #ffffff02; }
 .chat-reasoning summary { cursor: pointer; padding: 9px 12px; font-size: 0.6875rem; color: var(--muted); }
 .chat-reasoning pre { margin: 0; padding: 0 12px 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font: 0.75rem/1.7 var(--font); max-height: 320px; overflow-y: auto; }
+.chat-process { margin: 6px 0 10px; }
+.chat-process > summary { width: fit-content; max-width: 100%; overflow-wrap: anywhere; padding: 3px 0; color: var(--muted); cursor: pointer; font-size: 0.75rem; }
+.chat-process[open] > summary { margin-bottom: 6px; }
+.chat-process-body { padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: color-mix(in srgb, var(--text) 2.5%, transparent); color: var(--muted); font-size: 0.78125rem; line-height: 1.65; overflow-wrap: anywhere; }
+.chat-process-body p + p { margin-top: 8px; }
+.chat-process-step > :first-child { margin-top: 0; }
+.chat-process-step > :last-child { margin-bottom: 0; }
+.chat-process-step + .chat-process-step { margin-top: 10px; padding-top: 10px; border-top: 1px dashed color-mix(in srgb, var(--border) 75%, transparent); }
 
 .chat-message-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .chat-message.user .chat-message-label { justify-content: flex-end; }

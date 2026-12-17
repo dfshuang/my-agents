@@ -128,3 +128,17 @@ test('slow consumer queue is bounded and isolated', () => {
   job.close(); assert.ok(slow.destroyed); assert.equal(slow.listenerCount('drain'),0);
   assert.equal(fast.frames.filter(x=>x.includes('event: tool_result')).length,17); assert.ok(fast.writableEnded);
 });
+
+test('adjacent text events only coalesce within the same phase and itemId', () => {
+  const job = createChatJob({});
+  job.publish('text', { messageId: 'turn-1', text: '阶段', phase: 'commentary', itemId: 'm1' });
+  job.publish('text', { messageId: 'turn-1', text: '一', phase: 'commentary', itemId: 'm1' });
+  job.publish('text', { messageId: 'turn-1', text: '\n\n阶段二', phase: 'commentary', itemId: 'm2' });
+  job.publish('text', { messageId: 'turn-1', text: '\n\n最终结论', phase: 'final_answer', itemId: 'm3' });
+  const texts = job.events.filter(event => event.event === 'text').map(event => [event.data.phase, event.data.itemId, event.data.text]);
+  assert.deepEqual(texts, [
+    ['commentary', 'm1', '阶段一'],
+    ['commentary', 'm2', '\n\n阶段二'],
+    ['final_answer', 'm3', '\n\n最终结论'],
+  ]);
+});

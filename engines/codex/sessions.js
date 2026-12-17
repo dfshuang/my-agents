@@ -8,7 +8,7 @@ const { messageTimestamp, annotateMessageTimings } = require('../../message-timi
 // Reads Codex CLI rollout files (~/.codex/sessions/YYYY/MM/DD/rollout-*-<id>.jsonl).
 // Newer files wrap records as {timestamp, type, payload}; older ones store the
 // response items at top level. Both are normalized to the panel's message shape.
-const { taskTitle, preferredTitle, visiblePromptText: stripGatewayContext } = require('../../conversation-state');
+const { taskTitle, preferredTitle, visiblePromptText: stripGatewayContext, createReplySections } = require('../../conversation-state');
 const ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 
 // Codex injects AGENTS.md, environment and skill context as user messages.
@@ -154,8 +154,13 @@ function createCodexSessions({ home } = {}) {
   function messages(id, options) {
     const fp = pathFor(id);
     if (!fp) return null;
-    const state = updateRecords(fp, messageCache.get(fp), () => ({ out: [], tools: new Map(), project: '', explicitDuration: new WeakSet() }), (state, { ts, kind, p }) => {
+    const state = updateRecords(fp, messageCache.get(fp), () => ({ out: [], tools: new Map(), project: '', explicitDuration: new WeakSet(), sections: new WeakMap() }), (state, { ts, kind, p }) => {
       const { out, tools } = state;
+      const sectionsOf = msg => {
+        let value = state.sections.get(msg);
+        if (!value) { value = createReplySections(); state.sections.set(msg, value); }
+        return value;
+      };
       const assistant = () => {
         const prev = out[out.length - 1];
         if (prev?.role === 'assistant') return prev;
@@ -184,6 +189,9 @@ function createCodexSessions({ home } = {}) {
         if (!text) return;
         const msg = assistant(); msg.text += (msg.text ? '\n\n' : '') + text; if (timestamp) msg.timestamp = timestamp;
         if (!state.explicitDuration.has(msg)) delete msg.durationMs;
+        const sections = sectionsOf(msg);
+        sections.text(text, p.phase || p.channel || '');
+        sections.applyTo(msg);
       } else if (p.type === 'reasoning') {
         const text = reasoningText(p);
         if (text) { const message = assistant(); (message.reasoning ||= []).push({ id: p.id || `reasoning-${message.reasoning?.length || 0}`, text }); }
@@ -192,14 +200,20 @@ function createCodexSessions({ home } = {}) {
         if (!id || tools.has(id)) return;
         const name = p.namespace && p.namespace !== 'functions' ? `${p.namespace}.${p.name}` : p.name || p.type;
         const tool = { id, name, ...toolModel(state.turnModel, 'settings'), input: p.type === 'custom_tool_call' ? { input: p.input } : parseArgs(p.arguments ?? p.action), state: 'interrupted' };
-        tools.set(id, tool); assistant().tools.push(tool);
+        tools.set(id, tool);
+        const msg = assistant(); msg.tools.push(tool);
+        const sections = sectionsOf(msg);
+        if (sections.tool()) sections.applyTo(msg);
       } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
         const tool = tools.get(p.call_id);
         if (tool) { tool.output = toolOutput(p.output); tool.state = 'done'; }
       } else if (p.type === 'web_search_call') {
         const id = p.id || `ws-${tools.size}`;
         const tool = { id, ...toolModel(state.turnModel, 'settings'), name: 'web_search', input: p.action || {}, state: 'done' };
-        tools.set(id, tool); assistant().tools.push(tool);
+        tools.set(id, tool);
+        const msg = assistant(); msg.tools.push(tool);
+        const sections = sectionsOf(msg);
+        if (sections.tool()) sections.applyTo(msg);
       }
     }, { skip: SKIP_MESSAGES });
     if (!state) { messageCache.delete(fp); return null; }

@@ -574,5 +574,56 @@
     return [...rows.values()].sort((a,b) => (b.createdAt || b.observedAt || 0) - (a.createdAt || a.observedAt || 0) || (b.order || 0) - (a.order || 0));
   }
 
-  return { inputIndex, monitorReceipt, chatMonitors, isReplayReminder, replayBlockName, replayContextParts, replayRounds, linkReplayCaptures, sessionFolderCatalog, createChatId, splitLeaves, replaceSplitLeaf, readSplitLayout, links: { scope, markdownLinks, mediaPath, replyFilePath, absoluteMedia, mediaType, webUrl, isArtifact, isReplyArchive, mergeLink, scanReply, replyLinks, deliveryMetadata }, sessionGroups, manualTitleOf, titleText, taskTitle, firstTask, preferredTitle, visiblePromptText, messageText, codexNotice, codexLoginHint, lastCodexLoginFailure, connectionRetry, upstreamWait, create, apply, labels: phase => translations[phase] || [phase, phase] };
+  // Separate intermediate tool-call commentary from the final answer without
+  // mutating message.text, which fork digests, search and history reconciliation use.
+  function createReplySections() {
+    const process = [], pending = [];
+    let open = null, lastItemId = '';
+    function snapshot(live = false) {
+      const processParts = process.map(part => part.trim()).filter(Boolean);
+      const finalParts = pending.map(part => part.trim()).filter(Boolean);
+      if (processParts.length && finalParts.length) {
+        return { process: processParts, finalText: finalParts.join('\n\n'), collapsible: true };
+      }
+      if (live && processParts.length) {
+        return { process: processParts, finalText: '', collapsible: false };
+      }
+      return { process: [], finalText: finalParts.join('\n\n'), collapsible: false };
+    }
+    return {
+      text(chunk, phase = '', { stream = false, itemId = '' } = {}) {
+        const value = String(chunk || '');
+        if (!value) return;
+        const bucketName = phase === 'commentary' ? 'process' : 'pending';
+        const bucket = bucketName === 'process' ? process : pending;
+        const id = itemId ? String(itemId) : '';
+        const same = stream && open === bucketName && (!id || id === lastItemId);
+        if (same && bucket.length) bucket[bucket.length - 1] += value;
+        else bucket.push(value);
+        open = bucketName; lastItemId = id;
+      },
+      tool() {
+        let moved = false;
+        if (pending.length) { process.push(...pending); pending.length = 0; moved = true; }
+        open = null; lastItemId = '';
+        return moved;
+      },
+      snapshot,
+      applyTo(message) {
+        if (!message) return;
+        const { process: steps, finalText, collapsible } = snapshot(false);
+        if (collapsible) { message.process = steps; message.finalText = finalText; }
+        else { delete message.process; delete message.finalText; }
+      },
+    };
+  }
+  function replyDisplay(message, fallbackText) {
+    const raw = fallbackText !== undefined ? String(fallbackText || '') : String(message?.text || '');
+    const steps = Array.isArray(message?.process) ? message.process.map(part => String(part || '').trim()).filter(Boolean) : [];
+    const finalText = typeof message?.finalText === 'string' ? message.finalText : '';
+    if (steps.length && finalText) return { process: steps, bodyText: finalText, collapsible: true };
+    return { process: [], bodyText: raw, collapsible: false };
+  }
+
+  return { inputIndex, monitorReceipt, chatMonitors, isReplayReminder, replayBlockName, replayContextParts, replayRounds, linkReplayCaptures, sessionFolderCatalog, createChatId, splitLeaves, replaceSplitLeaf, readSplitLayout, links: { scope, markdownLinks, mediaPath, replyFilePath, absoluteMedia, mediaType, webUrl, isArtifact, isReplyArchive, mergeLink, scanReply, replyLinks, deliveryMetadata }, sessionGroups, manualTitleOf, titleText, taskTitle, firstTask, preferredTitle, visiblePromptText, messageText, codexNotice, codexLoginHint, lastCodexLoginFailure, connectionRetry, upstreamWait, createReplySections, replyDisplay, create, apply, labels: phase => translations[phase] || [phase, phase] };
 });

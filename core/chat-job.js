@@ -136,7 +136,8 @@ function createChatJob(meta, { journal = null, recovered = false, eventLimit = 5
   const remember = (event, data, seq) => {
     sequence = Math.max(sequence, seq);
     const last = events[events.length - 1];
-    if (event === 'text' && last?.event === 'text' && last.data.messageId === data.messageId) {
+    if (event === 'text' && last?.event === 'text' && last.data.messageId === data.messageId &&
+        (last.data.phase || '') === (data.phase || '') && (last.data.itemId || '') === (data.itemId || '')) {
       const added = Buffer.byteLength(String(data.text || ''));
       last.data.text += data.text || '';
       last.seq = seq;

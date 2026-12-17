@@ -11,4 +11,4 @@
 }
 [data-skin="obsidian"] .chat-message { border-radius:9px; }
 [data-skin="obsidian"] #render pre { box-shadow:inset 0 1px 4px #0d0f1238; }
-[data-skin="obsidian"] .chat-tool-trace[open] > summary { color:var(--accent); }
+[data-skin="obsidian"] :is(.chat-tool-trace, .chat-process)[open] > summary { color:var(--accent); }

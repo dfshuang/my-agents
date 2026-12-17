@@ -34,7 +34,7 @@
     const record = records.get(row);
     // Only discard nodes created by the history renderer, not adjacent controls.
     record.body.textContent = record.body.timing.text || '';
-    for (const node of row.querySelectorAll(':scope > :is(.chat-image-gallery,.chat-tool-trace,.chat-reasoning,.chat-monitor-shortcut)')) node.remove();
+    for (const node of row.querySelectorAll(':scope > :is(.chat-image-gallery,.chat-tool-trace,.chat-reasoning,.chat-process,.chat-monitor-shortcut)')) node.remove();
     row.style.containIntrinsicBlockSize = `auto ${height}px`;
     row.classList.replace('chat-window-hot', 'chat-window-cold');
     record.mounted = false;
@@ -105,6 +105,7 @@
       active = { observer, box, rows: new Set() };
     }
     const expanded = new Set(position?.expanded?.map(item => item.first));
+    const expandedProcess = new Set(position?.expandedProcess || []);
     for (const row of active.rows) {
       if (row.parentElement === transcript) continue;
       active.observer.unobserve(row);
@@ -115,7 +116,7 @@
       active.rows.add(row);
       active.observer.observe(row);
       const first = records.get(row).body.timing.tools?.[0]?.id;
-      if (first && expanded.has(String(first))) show(row);
+      if ((first && expanded.has(String(first))) || (row.dataset?.messageKey && expandedProcess.has(row.dataset.messageKey))) show(row);
     }
     // Paint the tail before the first scroll measurement. Re-entry is a no-op.
     if (!position || position.follow) {
